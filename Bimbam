@@ -1,0 +1,280 @@
+-- ============================================================
+-- S.O.L.V. O.S. — Simple Operating Layer with Virtual hooks
+-- Версия: 0.1 (pre-alpha)
+-- Для CC: Tweaked (CraftOS)
+-- ============================================================
+
+local solv = {}
+
+-- ============================================================
+-- 1. ИЗОМЕТРИЧЕСКИЕ БУКВЫ (псевдо-3D)
+-- Каждая буква — 5x7 «пикселей». Символ `#` — основной цвет,
+-- символ `+` — тень (смещение вправо-вниз), ` ` — пусто.
+-- ============================================================
+
+local font_3d = {
+    ["S"] = {
+        " #### ",
+        "#     ",
+        "#     ",
+        " ###  ",
+        "    # ",
+        "    # ",
+        "####  "
+    },
+    ["O"] = {
+        " ###  ",
+        "#   # ",
+        "#   # ",
+        "#   # ",
+        "#   # ",
+        "#   # ",
+        " ###  "
+    },
+    ["L"] = {
+        "#     ",
+        "#     ",
+        "#     ",
+        "#     ",
+        "#     ",
+        "#     ",
+        "######"
+    },
+    ["V"] = {
+        "#   # ",
+        "#   # ",
+        "#   # ",
+        "#   # ",
+        " # #  ",
+        " # #  ",
+        "  #   "
+    },
+    ["."] = {
+        "      ",
+        "      ",
+        "      ",
+        "      ",
+        "      ",
+        " ##   ",
+        " ##   "
+    },
+}
+
+-- Рисует одну букву с псевдо-3D эффектом (тень справа-снизу)
+local function drawChar3D(ch, x, y, mainColor, shadowColor)
+    local glyph = font_3d[ch]
+    if not glyph then return end
+    mainColor = mainColor or colors.white
+    shadowColor = shadowColor or colors.gray
+
+    -- 1) Сначала рисуем «тень» (смещение +1,+1)
+    term.setTextColor(shadowColor)
+    for row = 1, #glyph do
+        local line = glyph[row]
+        for col = 1, #line do
+            if line:sub(col, col) == "#" or line:sub(col, col) == "+" then
+                local sx, sy = x + col - 1 + 1, y + row - 1 + 1
+                if sx <= term.getSize() and sy <= select(2, term.getSize()) then
+                    term.setCursorPos(sx, sy)
+                    term.write("█") -- плотный блок для тени
+                end
+            end
+        end
+    end
+
+    -- 2) Затем основной слой
+    term.setTextColor(mainColor)
+    for row = 1, #glyph do
+        local line = glyph[row]
+        for col = 1, #line do
+            if line:sub(col, col) == "#" then
+                local sx, sy = x + col - 1, y + row - 1
+                if sx <= term.getSize() and sy <= select(2, term.getSize()) then
+                    term.setCursorPos(sx, sy)
+                    term.write("█")
+                end
+            end
+        end
+    end
+end
+
+-- Рисует слово целиком с изометрическим сдвигом (каждая следующая буква чуть выше и правее)
+function solv.drawText3D(text, startX, startY, color, shadowColor, offsetX, offsetY)
+    offsetX = offsetX or 0
+    offsetY = offsetY or 0
+    local curX, curY = startX, startY
+    for i = 1, #text do
+        local ch = text:sub(i, i)
+        drawChar3D(ch, curX, curY, color, shadowColor)
+        -- Сдвиг для эффекта «объёма»: каждая буква немного выше и правее
+        curX = curX + 6 + offsetX
+        curY = curY - 1 + offsetY
+    end
+end
+
+-- ============================================================
+-- 2. АНИМАЦИЯ ЗАГРУЗКИ
+-- ============================================================
+
+local function bootAnimation()
+    local w, h = term.getSize()
+    term.clear()
+    term.setCursorPos(1, 1)
+    term.setTextColor(colors.lightGray)
+
+    -- Логотип по центру (сначала рисуем в «виртуальном» буфере, потом выводим)
+    local logo = "S.O.L.V."
+    local logoX = math.floor((w - #logo * 6) / 2) + 1
+    local logoY = math.floor(h / 2) - 3
+
+    -- Этап 1: логотип «проявляется» по одной букве
+    for i = 1, #logo do
+        solv.drawText3D(logo:sub(1, i), logoX, logoY, colors.white, colors.gray)
+        sleep(0.15)
+    end
+    sleep(0.3)
+
+    -- Этап 2: подпись
+    term.setCursorPos(logoX + 2, logoY + 9)
+    term.setTextColor(colors.lightGray)
+    term.write("booting kernel...")
+    sleep(0.5)
+
+    -- Этап 3: прогресс-бар
+    local barX = math.floor((w - 20) / 2) + 1
+    local barY = logoY + 11
+    term.setCursorPos(barX, barY)
+    term.setTextColor(colors.gray)
+    term.write("[                    ]")
+    for p = 1, 20 do
+        term.setCursorPos(barX + p, barY)
+        term.setTextColor(colors.lime)
+        term.write("=")
+        sleep(0.05 + math.random() * 0.05)
+    end
+    term.setCursorPos(barX + 21, barY)
+    term.setTextColor(colors.white)
+    term.write("OK")
+    sleep(0.4)
+
+    -- Этап 4: очистка и переход к ядру
+    term.clear()
+    term.setCursorPos(1, 1)
+    term.setTextColor(colors.white)
+end
+
+-- ============================================================
+-- 3. ПРОСТОЕ ЯДРО С ХУКАМИ
+-- ============================================================
+
+local kernel = {
+    hooks = {},      -- таблица: eventName -> {callback1, callback2, ...}
+    running = false,
+}
+
+-- Регистрация хука на событие
+function kernel.on(eventName, callback)
+    if not kernel.hooks[eventName] then
+        kernel.hooks[eventName] = {}
+    end
+    table.insert(kernel.hooks[eventName], callback)
+end
+
+-- Снятие хука (по ссылке на функцию)
+function kernel.off(eventName, callback)
+    local list = kernel.hooks[eventName]
+    if not list then return end
+    for i = #list, 1, -1 do
+        if list[i] == callback then
+            table.remove(list, i)
+            break
+        end
+    end
+end
+
+-- Вызов всех хуков для события
+local function fireHooks(eventName, ...)
+    local list = kernel.hooks[eventName]
+    if not list then return end
+    for _, cb in ipairs(list) do
+        -- pcall, чтобы один упавший хук не убил ядро
+        local ok, err = pcall(cb, ...)
+        if not ok then
+            -- можно залогировать, но мы просто игнорируем
+        end
+    end
+end
+
+-- Главный цикл ядра
+function kernel.run()
+    kernel.running = true
+
+    -- ===== ВСТРОЕННЫЕ ХУКИ (примеры) =====
+
+    -- Хук на завершение работы (Ctrl+T)
+    kernel.on("terminate", function()
+        term.clear()
+        term.setCursorPos(1, 1)
+        term.setTextColor(colors.red)
+        print("S.O.L.V. O.S. shutting down...")
+        sleep(1)
+        -- Возврат к CraftOS (перезагрузка)
+        os.reboot()
+    end)
+
+    -- Хук на каждую клавишу — просто выводим в углу (для демонстрации)
+    kernel.on("key", function(key)
+        local w, h = term.getSize()
+        term.setCursorPos(w - 10, h)
+        term.setTextColor(colors.gray)
+        term.write("key:" .. tostring(key) .. "  ")
+    end)
+
+    -- ===== ОСНОВНОЙ ЦИКЛ =====
+    while kernel.running do
+        -- Ждём любое событие (кроме terminate — его обработает хук)
+        local event, p1, p2, p3, p4, p5 = os.pullEventRaw()
+
+        -- Сначала вызываем хуки для этого события
+        fireHooks(event, p1, p2, p3, p4, p5)
+
+        -- Затем обрабатываем событие сами (если нужно)
+        if event == "terminate" then
+            -- Хук уже вызван, выходим из цикла
+            kernel.running = false
+        elseif event == "key" then
+            -- Пример: F1 (key 290) — перерисовать экран
+            if p1 == keys.f1 then
+                term.clear()
+                term.setCursorPos(1, 1)
+                solv.drawText3D("S.O.L.V.", 2, 5, colors.white, colors.gray)
+                term.setCursorPos(2, 14)
+                term.setTextColor(colors.lightGray)
+                term.write("S.O.L.V. O.S. v0.1 — kernel running")
+                term.setCursorPos(2, 16)
+                term.write("Press Ctrl+T to shutdown")
+            end
+        end
+    end
+end
+
+-- ============================================================
+-- 4. ЗАПУСК
+-- ============================================================
+
+-- 1) Анимация
+bootAnimation()
+
+-- 2) Рисуем финальный экран
+local w, h = term.getSize()
+solv.drawText3D("S.O.L.V.", 2, 3, colors.white, colors.gray, 0, 0)
+term.setCursorPos(2, 12)
+term.setTextColor(colors.lightGray)
+term.write("Kernel: ready")
+term.setCursorPos(2, 13)
+term.write("Hooks:  loaded")
+term.setCursorPos(2, 15)
+term.write("Press F1 to redraw, Ctrl+T to shutdown")
+
+-- 3) Запускаем ядро
+kernel.run()
