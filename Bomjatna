@@ -1,0 +1,281 @@
+-- NEXUS-OS v2.4 - Visual Interface Concept for CC: Tweaked + CC:DirectGPU (MC 1.21.1)
+-- This script renders a static desktop mockup with windows, sparkline charts, and telemetry.
+-- 1. Find DirectGPU peripheral
+local gpu = peripheral.find("directgpu") or peripheral.find("gpu")
+if not gpu then
+error("DirectGPU peripheral not found! Please connect a DirectGPU monitor/adapter to the computer.")
+end
+-- 2. Initialize display and retrieve dimensions
+local displayId = 0
+if gpu.autoDetectAndCreateDisplay then
+displayId = gpu.autoDetectAndCreateDisplay()
+elseif gpu.createDisplay then
+displayId = gpu.createDisplay()
+end
+local width, height = 640, 360 -- Default fallback resolution
+if gpu.getDisplaySize then
+local w, h = gpu.getDisplaySize(displayId)
+if w and h then width, height = w, h end
+elseif gpu.getSize then
+local w, h = gpu.getSize(displayId)
+if w and h then width, height = w, h end
+end
+-- Scaling factors relative to the base 640x360 layout
+local sx = width / 640
+local sy = height / 360
+local function X(val) return math.floor(val * sx) end
+local function Y(val) return math.floor(val * sy) end
+-- 3. Color Palette (24-bit RGB)
+local THEME = {
+bg          = 0x10151C,
+panelBg     = 0x171F2A,
+panelHeader = 0x202B3A,
+border      = 0x334458,
+borderLight = 0x4A627D,
+textMain    = 0xE6EEF8,
+textMuted   = 0x7F93AB,
+accentCyan  = 0x22D3EE,
+accentBlue  = 0x3B82F6,
+accentGreen = 0x10B981,
+accentAmber = 0xF59E0B,
+accentRed   = 0xEF4444,
+darkWell    = 0x0B0F14,
+}
+-- 4. Safe wrappers over DirectGPU drawing primitives
+local function fillRect(x, y, w, h, color)
+if gpu.fillRect then
+gpu.fillRect(displayId, x, y, w, h, color)
+elseif gpu.drawRect then
+gpu.drawRect(displayId, x, y, w, h, color, true)
+end
+end
+local function strokeRect(x, y, w, h, color)
+if gpu.strokeRect then
+gpu.strokeRect(displayId, x, y, w, h, color)
+elseif gpu.drawRect then
+gpu.drawRect(displayId, x, y, w, h, color, false)
+else
+-- Fallback using 4 lines/rectangles
+fillRect(x, y, w, 1, color)
+fillRect(x, y + h - 1, w, 1, color)
+fillRect(x, y, 1, h, color)
+fillRect(x + w - 1, y, 1, h, color)
+end
+end
+local function drawLine(x1, y1, x2, y2, color)
+if gpu.drawLine then
+gpu.drawLine(displayId, x1, y1, x2, y2, color)
+end
+end
+local function drawText(x, y, text, color, scale)
+scale = scale or 1
+if gpu.drawText then
+gpu.drawText(displayId, x, y, tostring(text), color, scale)
+elseif gpu.drawString then
+gpu.drawString(displayId, tostring(text), x, y, color)
+end
+end
+-- Render a sparkline chart from an array of normalized values (0.0 to 1.0)
+local function drawSparkline(x, y, w, h, data, lineColor, fillColor)
+fillRect(x, y, w, h, THEME.darkWell)
+strokeRect(x, y, w, h, THEME.border)
+if #data < 2 then return end
+local stepX = (w - 4) / (#data - 1)
+for i = 1, #data - 1 do
+local x1 = math.floor(x + 2 + (i - 1) * stepX)
+local y1 = math.floor(y + h - 2 - (data[i] * (h - 6)))
+local x2 = math.floor(x + 2 + i * stepX)
+local y2 = math.floor(y + h - 2 - (data[i + 1] * (h - 6)))
+-- Fill vertical bar beneath the point for visual depth
+if fillColor then
+local barH = (y + h - 1) - y1
+if barH > 0 then
+fillRect(x1, y1, math.max(1, math.ceil(stepX)), barH, fillColor)
+end
+end
+drawLine(x1, y1, x2, y2, lineColor)
+end
+end
+-- Render a window frame with title bar and control buttons
+local function drawWindow(x, y, w, h, title, active)
+-- Drop shadow
+fillRect(x + 3, y + 3, w, h, 0x080B0F)
+-- Window background
+fillRect(x, y, w, h, THEME.panelBg)
+-- Title bar
+local headerH = Y(16)
+fillRect(x, y, w, headerH, active and THEME.panelHeader or 0x1A222E)
+-- Border
+strokeRect(x, y, w, h, active and THEME.borderLight or THEME.border)
+drawLine(x, y + headerH, x + w, y + headerH, THEME.border)
+-- Window title
+drawText(x + X(6), y + Y(4), title, THEME.textMain, 1)
+-- Window control buttons (top-right: minimize, maximize, close)
+local btnSize = Y(10)
+local btnY = y + Y(3)
+fillRect(x + w - X(36), btnY, btnSize, btnSize, THEME.border)
+fillRect(x + w - X(24), btnY, btnSize, btnSize, THEME.border)
+fillRect(x + w - X(12), btnY, btnSize, btnSize, THEME.accentRed)
+end
+-- 5. Main Desktop Render Function
+local function renderDesktop()
+-- Clear screen and draw subtle background grid
+fillRect(0, 0, width, height, THEME.bg)
+for gx = 0, width, X(32) do
+drawLine(gx, 0, gx, height, 0x141B24)
+end
+for gy = 0, height, Y(32) do
+drawLine(0, gy, width, gy, 0x141B24)
+end
+-- ==========================================
+-- TOP BAR
+-- ==========================================
+local topH = Y(22)
+fillRect(0, 0, width, topH, THEME.panelHeader)
+drawLine(0, topH, width, topH, THEME.borderLight)
+-- System clock
+drawText(X(8), Y(7), "16:48", THEME.textMain, 1)
+-- Base total energy storage bar
+local barX, barY, barW, barH = X(48), Y(5), X(100), Y(12)
+fillRect(barX, barY, barW, barH, THEME.darkWell)
+fillRect(barX + 1, barY + 1, math.floor((barW - 2) * 0.84), barH - 2, THEME.accentGreen)
+strokeRect(barX, barY, barW, barH, THEME.borderLight)
+drawText(barX + X(6), barY + Y(2), "RF: 84.2M / 100M", THEME.textMain, 1)
+-- System metrics in top bar
+drawText(X(165), Y(7), "TICK: 20.0 TPS", THEME.textMuted, 1)
+drawText(X(265), Y(7), "NETWORK:", THEME.textMuted, 1)
+drawText(X(318), Y(7), "OK", THEME.accentGreen, 1)
+drawText(X(350), Y(7), "MEM: 512MB / 1GB", THEME.textMuted, 1)
+-- OS branding on the right
+drawText(width - X(95), Y(7), "NEXUS-OS v2.4", THEME.accentCyan, 1)
+-- ==========================================
+-- LEFT SIDEBAR DOCK
+-- ==========================================
+local dockW = X(28)
+fillRect(0, topH + 1, dockW, height - topH, 0x131922)
+drawLine(dockW, topH + 1, dockW, height, THEME.border)
+local dockIcons = {
+{ label = ">_",  color = THEME.accentCyan,  active = true },
+{ label = "SYS", color = THEME.accentBlue,  active = true },
+{ label = "RCT", color = THEME.accentAmber, active = true },
+{ label = "DIR", color = THEME.textMuted,   active = false },
+{ label = "PWR", color = THEME.accentGreen, active = false },
+{ label = "NET", color = THEME.textMuted,   active = false },
+{ label = "CFG", color = THEME.textMuted,   active = false },
+}
+for i, item in ipairs(dockIcons) do
+local iy = topH + Y(10) + (i - 1) * Y(30)
+local ix = X(4)
+local iw, ih = X(20), Y(20)
+fillRect(ix, iy, iw, ih, item.active and THEME.panelHeader or THEME.darkWell)
+strokeRect(ix, iy, iw, ih, item.active and item.color or THEME.border)
+if item.active then
+fillRect(0, iy + Y(4), 2, ih - Y(8), item.color)
+end
+drawText(ix + X(3), iy + Y(6), item.label, item.color, 1)
+end
+-- ==========================================
+-- WINDOW 1: SYSTEM MONITOR
+-- ==========================================
+local wx1, wy1, ww1, wh1 = X(180), Y(95), X(145), Y(115)
+drawWindow(wx1, wy1, ww1, wh1, "System Monitor", false)
+-- CPU Load graph
+drawText(wx1 + X(6), wy1 + Y(22), "CPU LOAD", THEME.textMuted, 1)
+drawText(wx1 + X(48), wy1 + Y(22), "18%", THEME.accentCyan, 1)
+drawSparkline(wx1 + X(6), wy1 + Y(32), X(64), Y(26),
+{0.15, 0.16, 0.14, 0.55, 0.20, 0.18, 0.17, 0.19, 0.18},
+THEME.accentCyan, 0x133844)
+-- Memory graph
+drawText(wx1 + X(75), wy1 + Y(22), "MEMORY", THEME.textMuted, 1)
+drawText(wx1 + X(118), wy1 + Y(22), "56%", THEME.accentBlue, 1)
+drawSparkline(wx1 + X(75), wy1 + Y(32), X(64), Y(26),
+{0.48, 0.52, 0.51, 0.54, 0.58, 0.55, 0.57, 0.56, 0.56},
+THEME.accentBlue, 0x16294A)
+-- GPU Render stats
+drawText(wx1 + X(6), wy1 + Y(64), "GPU RENDER", THEME.textMuted, 1)
+drawText(wx1 + X(95), wy1 + Y(64), "8.5ms / 118 FPS", THEME.accentGreen, 1)
+-- Network Traffic graph
+drawText(wx1 + X(6), wy1 + Y(76), "NETWORK TRAFFIC", THEME.textMuted, 1)
+drawSparkline(wx1 + X(6), wy1 + Y(86), X(133), Y(22),
+{0.2, 0.4, 0.15, 0.6, 0.3, 0.25, 0.8, 0.35, 0.2, 0.45, 0.3, 0.5, 0.2},
+THEME.accentGreen, 0x12382B)
+-- ==========================================
+-- WINDOW 2: TERMINAL (OVERLAPPING BOTTOM-LEFT)
+-- ==========================================
+local wx2, wy2, ww2, wh2 = X(85), Y(200), X(165), Y(105)
+drawWindow(wx2, wy2, ww2, wh2, "TERMINAL", false)
+fillRect(wx2 + X(4), wy2 + Y(20), ww2 - X(8), wh2 - Y(24), THEME.darkWell)
+local termLines = {
+{ t = "[16:48:05] :: Telemetry module initialized.", c = THEME.textMain },
+{ t = "[16:48:10] :: Energy grid check passed.",     c = THEME.accentGreen },
+{ t = "[16:48:15] :: Sensors responding (4/4)",    c = THEME.accentCyan },
+{ t = "nexus@core:~$ _",                           c = THEME.textMuted },
+}
+for i, line in ipairs(termLines) do
+drawText(wx2 + X(8), wy2 + Y(24) + (i - 1) * Y(14), line.t, line.c, 1)
+end
+-- ==========================================
+-- WINDOW 3: REACTOR CONTROL - MAIN CORE (ACTIVE)
+-- ==========================================
+local wx3, wy3, ww3, wh3 = X(335), Y(95), X(220), Y(160)
+drawWindow(wx3, wy3, ww3, wh3, "Reactor Control - Main Core", true)
+drawText(wx3 + X(48), wy3 + Y(22), "Mekanism Fission Reactor", THEME.textMain, 1)
+-- Left block: Core temperature and status
+local tempX, tempY = wx3 + X(10), wy3 + Y(36)
+fillRect(tempX, tempY, X(52), Y(44), THEME.darkWell)
+strokeRect(tempX, tempY, X(52), Y(44), THEME.accentCyan)
+drawText(tempX + X(8), tempY + Y(10), "1240 C", THEME.textMain, 1)
+drawText(tempX + X(10), tempY + Y(26), "STABLE", THEME.accentGreen, 1)
+-- Thermal / integrity progress bar
+fillRect(tempX, tempY + Y(50), X(52), Y(12), THEME.darkWell)
+fillRect(tempX + 1, tempY + Y(51), X(42), Y(10), THEME.accentAmber)
+strokeRect(tempX, tempY + Y(50), X(52), Y(12), THEME.border)
+drawText(tempX + X(16), tempY + Y(52), "85%", THEME.textMain, 1)
+-- Center block: Schematic reactor core visualization
+local coreX, coreY, coreW, coreH = wx3 + X(72), wy3 + Y(36), X(64), Y(76)
+fillRect(coreX, coreY, coreW, coreH, THEME.darkWell)
+strokeRect(coreX, coreY, coreW, coreH, THEME.borderLight)
+-- Top and bottom reactor caps
+fillRect(coreX + X(8), coreY + Y(6), coreW - X(16), Y(8), THEME.panelHeader)
+fillRect(coreX + X(8), coreY + coreH - Y(14), coreW - X(16), Y(8), THEME.panelHeader)
+-- Fuel rods inside the core
+for r = 0, 3 do
+local rodX = coreX + X(12) + r * X(11)
+fillRect(rodX, coreY + Y(16), X(7), coreH - Y(32), THEME.accentCyan)
+fillRect(rodX + 2, coreY + Y(18), X(3), coreH - Y(36), 0xA5F3FC)
+end
+-- Right block: Fuel and output telemetry
+local statX = wx3 + X(144)
+drawText(statX, wy3 + Y(38), "Fuel", THEME.textMuted, 1)
+fillRect(statX, wy3 + Y(48), X(64), Y(8), THEME.darkWell)
+fillRect(statX + 1, wy3 + Y(49), X(48), Y(6), THEME.accentAmber)
+strokeRect(statX, wy3 + Y(48), X(64), Y(8), THEME.border)
+drawText(statX, wy3 + Y(64), "Burn Rate", THEME.textMuted, 1)
+drawText(statX, wy3 + Y(74), "0.85 mB/t", THEME.textMain, 1)
+drawText(statX, wy3 + Y(90), "Output", THEME.textMuted, 1)
+drawText(statX, wy3 + Y(100), "4,200 kFE/t", THEME.accentGreen, 1)
+-- Bottom reactor stability sparkline
+drawSparkline(wx3 + X(72), wy3 + Y(116), X(136), Y(20),
+{0.5, 0.52, 0.49, 0.51, 0.53, 0.50, 0.48, 0.51, 0.50},
+THEME.accentCyan, 0x133844)
+-- Bottom action buttons (SCRAM / AUTONOMOUS / SETTINGS)
+local btnY = wy3 + wh3 - Y(18)
+fillRect(wx3 + X(10), btnY, X(52), Y(13), THEME.accentRed)
+drawText(wx3 + X(22), btnY + Y(3), "SCRAM", THEME.textMain, 1)
+fillRect(wx3 + X(68), btnY, X(86), Y(13), THEME.panelHeader)
+strokeRect(wx3 + X(68), btnY, X(86), Y(13), THEME.accentCyan)
+drawText(wx3 + X(75), btnY + Y(3), "AUTONOMOUS MODE", THEME.accentCyan, 1)
+fillRect(wx3 + X(160), btnY, X(50), Y(13), THEME.panelHeader)
+strokeRect(wx3 + X(160), btnY, X(50), Y(13), THEME.borderLight)
+drawText(wx3 + X(167), btnY + Y(3), "SETTINGS", THEME.textMain, 1)
+-- ==========================================
+-- FLUSH BUFFER TO DISPLAY (ONCE PER FRAME)
+-- ==========================================
+if gpu.updateDisplay then
+gpu.updateDisplay(displayId)
+elseif gpu.sync then
+gpu.sync(displayId)
+end
+end
+renderDesktop()
+print("NEXUS-OS v2.4 rendered successfully on display #" .. tostring(displayId))
