@@ -1,0 +1,19 @@
+local gpu = peripheral.find("directgpu")
+assert(gpu, "DirectGPU not found")
+gpu.clearAllDisplays()
+local d = gpu.autoDetectAndCreateDisplay()
+local i = gpu.getDisplayInfo(d)
+local w, h = i.pixelWidth, i.pixelHeight
+print("Size:", w, h)
+
+gpu.clear(d, 20, 20, 30)
+gpu.fillRect(d, 0, 0, 40, 40, 255, 0, 0)
+gpu.fillRect(d, w-40, h-40, 40, 40, 0, 255, 0)
+gpu.drawText(d, "TEST", 50, 10, 255, 255, 255, "Arial", 18, "bold")
+gpu.updateDisplay(d)
+
+while true do
+  local e = gpu.pollEvent(d)
+  if e then print(textutils.serialise(e)) end
+  sleep(0.05)
+end
