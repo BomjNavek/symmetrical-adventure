@@ -1,0 +1,47 @@
+-- player.lua
+-- Упрощённая аранжировка "I Just Threw Out the Love of My Dreams" (Weezer)
+-- Для CC: Tweaked, динамик (speaker) должен быть подключён как периферия.
+
+local speaker = peripheral.wrap("right") -- при необходимости замените сторону
+if not speaker then
+  error("Not found dynamic. Connect speaker и проверьте сторону в peripheral.wrap().")
+end
+
+local BPM = 130
+local beat = 60 / BPM        -- длительность одной четвертной ноты в секундах
+local eighth = beat / 2      -- восьмая
+local sixteenth = beat / 4   -- шестнадцатая
+
+-- Вспомогательная функция: играет ноту и ждёт указанное время
+local function play(instrument, pitch, duration)
+  speaker.playNote(instrument, 1, pitch)
+  sleep(duration)
+end
+
+local chords = {
+  { name = "F#m", notes = {12, 15, 19}, bass = 0 },   -- bass 0 = F# (низкая октава)
+  { name = "Bm",  notes = {5, 8, 12},   bass = 5 },   -- B
+  { name = "E",   notes = {10, 14, 17}, bass = 10 },  -- E
+  { name = "A",   notes = {3, 7, 10},   bass = 3 },   -- A
+}
+
+local arpeggio = {1, 2, 3, 2}
+
+-- Проигрываем аккордовую последовательность 4 раза
+-- (исправлено: repeat заменено на i)
+for i = 1, 4 do
+  for _, chord in ipairs(chords) do
+    play("bass", chord.bass, eighth)
+
+    for _, idx in ipairs(arpeggio) do
+      play("harp", chord.notes[idx], eighth)
+    end
+
+    sleep(sixteenth)
+  end
+end
+
+-- Завершающий аккорд A
+play("harp", 3, beat)
+play("harp", 7, beat)
+play("harp", 10, beat)
