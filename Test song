@@ -1,0 +1,65 @@
+-- player.lua
+-- Упрощённая аранжировка "I Just Threw Out the Love of My Dreams" (Weezer)
+-- Для CC: Tweaked, динамик (speaker) должен быть подключён как периферия.
+
+local speaker = peripheral.wrap("right") -- при необходимости замените сторону
+if not speaker then
+  error("Динамик не найден. Подключите speaker и проверьте сторону в peripheral.wrap().")
+end
+
+--[[
+  В CC: Tweaked playNote принимает:
+  instrument: "harp", "bass", "bell", "chime", "flute", "guitar", "xylophone", "iron_xylophone", "cow_bell", "didgeridoo", "bit", "banjo", "pling"
+  pitch: 0–24, где 0, 12, 24 = F#; 6, 18 = C.
+  Мы используем "harp" для мелодии и "bass" для басовой линии.
+]]
+
+local BPM = 130
+local beat = 60 / BPM        -- длительность одной четвертной ноты в секундах
+local eighth = beat / 2      -- восьмая
+local sixteenth = beat / 4   -- шестнадцатая
+
+-- Вспомогательная функция: играет ноту и ждёт указанное время
+local function play(instrument, pitch, duration)
+  speaker.playNote(instrument, 1, pitch)
+  sleep(duration)
+end
+
+--[[
+  Аккорды в питчах CC: Tweaked (0–24).
+  F#m : F#(12), A(15), C#(19)
+  Bm  : B(5),  D(8),  F#(12)
+  E   : E(10), G#(14), B(17)
+  A   : A(3),  C#(7),  E(10)
+]]
+local chords = {
+  { name = "F#m", notes = {12, 15, 19}, bass = 0 },   -- bass 0 = F# (низкая октава)
+  { name = "Bm",  notes = {5, 8, 12},   bass = 5 },   -- B
+  { name = "E",   notes = {10, 14, 17}, bass = 10 },  -- E
+  { name = "A",   notes = {3, 7, 10},   bass = 3 },   -- A
+}
+
+-- Арпеджио: последовательность индексов нот внутри аккорда
+-- 1-2-3-2 — типичный «перебор» для узнаваемого звучания.
+local arpeggio = {1, 2, 3, 2}
+
+-- Проигрываем аккордовую последовательность 4 раза (можно увеличить/уменьшить)
+for repeat = 1, 4 do
+  for _, chord in ipairs(chords) do
+    -- Базовая нота на сильной доле (bass)
+    play("bass", chord.bass, eighth)
+
+    -- Арпеджио на восьмых
+    for _, idx in ipairs(arpeggio) do
+      play("harp", chord.notes[idx], eighth)
+    end
+
+    -- Небольшая пауза в конце аккорда, чтобы отделить блоки
+    sleep(sixteenth)
+  end
+end
+
+-- Завершающий аккорд A (можно убрать/изменить)
+play("harp", 3, beat)
+play("harp", 7, beat)
+play("harp", 10, beat)
